@@ -4,18 +4,20 @@ import model from "./model";
 const STATES = ["disconnected", "connected", "connecting", "disconnecting"];
 
 export default function Lab6(app) {
-  // Connection status (never sends the connection string itself)
   const connectionStatus = (req, res) => {
     const readyState = mongoose.connection.readyState;
+    const configured = Boolean(process.env.DATABASE_CONNECTION_STRING);
     res.json({
+      mongo: readyState === 1,
       connected: readyState === 1,
       state: STATES[readyState] ?? "unknown",
+      configured,
+      databaseConnectionString: configured ? "set" : "not set",
       database: mongoose.connection.name,
       host: mongoose.connection.host,
     });
   };
 
-  // Todos CRUD with Mongoose
   const findTodos = async (req, res) => {
     const { completed } = req.query;
     const filter = completed === undefined ? {} : { completed: completed === "true" };
@@ -37,23 +39,32 @@ export default function Lab6(app) {
     res.json(await model.create(req.body));
   };
   const updateTodo = async (req, res) => {
-    const { _id, ...updates } = req.body;
-    const todo = await model.findByIdAndUpdate(req.params.id, { $set: updates }, { new: true });
-    if (!todo) {
+    try {
+      const { _id, ...updates } = req.body;
+      const todo = await model.findByIdAndUpdate(req.params.id, { $set: updates }, { new: true });
+      if (!todo) {
+        res.status(404).json({ message: `Unable to update Todo ${req.params.id}` });
+        return;
+      }
+      res.json(todo);
+    } catch {
       res.status(404).json({ message: `Unable to update Todo ${req.params.id}` });
-      return;
     }
-    res.json(todo);
   };
   const deleteTodo = async (req, res) => {
-    const status = await model.deleteOne({ _id: req.params.id });
-    if (status.deletedCount === 0) {
+    try {
+      const status = await model.deleteOne({ _id: req.params.id });
+      if (status.deletedCount === 0) {
+        res.status(404).json({ message: `Unable to delete Todo ${req.params.id}` });
+        return;
+      }
+      res.json(status);
+    } catch {
       res.status(404).json({ message: `Unable to delete Todo ${req.params.id}` });
-      return;
     }
-    res.json(status);
   };
 
+  app.get("/lab6/status", connectionStatus);
   app.get("/lab6/connection", connectionStatus);
   app.get("/lab6/todos", findTodos);
   app.post("/lab6/todos", createTodo);
